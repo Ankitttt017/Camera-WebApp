@@ -20,6 +20,8 @@ export type CameraSettings = {
   plc_device: string;
   plc_address: string;
   max_record_seconds: number;
+  /** seconds of video kept from the start of a stop */
+  video_max_seconds: number;
 };
 
 export type RecordingStatus = {

@@ -136,6 +136,7 @@ const DEFAULT_SETTINGS: CameraSettings = {
   plc_device: 'X',
   plc_address: '4A',
   max_record_seconds: 300,
+  video_max_seconds: 300,
 };
 
 const SETTINGS_STORAGE_KEY = 'rico-camera-settings';
