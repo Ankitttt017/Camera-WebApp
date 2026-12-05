@@ -2836,6 +2836,7 @@ REPORT_COLUMNS = [
     'Person (HOD)',
     'Target Date',
     'Action / Remark',
+    'Voice Note',
     'Status',
     'Actions',
     'Video Link',
@@ -2908,6 +2909,8 @@ def recording_export_rows(request: RecordingIndexRequest, records: list[dict] | 
             note_dict.get('Person', ''),
             note_dict.get('Target Date', ''),
             note_dict.get('Action', ''),
+            # same text as the Event Report: the operator's edit, else the automatic transcript
+            str(row.get('manual_transcript') or row.get('transcript') or '').strip(),
             report_status_label(row),
             report_action_label(row),
             'View Video' if report_video_url(row, request) else 'No video',
@@ -2934,15 +2937,17 @@ def recording_export_summary_rows(request: RecordingIndexRequest) -> list[list[o
     total_events = int(stats.get('today', {}).get('total_events') or 0)
     total_duration = float(stats.get('today', {}).get('recorded_duration_seconds') or 0)
     avg_duration = total_duration / total_events if total_events else 0
+    limit = int(load_helper_settings().max_record_seconds or MAX_GATE_RECORD_SECONDS)
+    limit_text = f'{limit // 60} min' if limit % 60 == 0 else f'{limit} s'
     return [
         ['Machine Stoppage Report'],
         ['Date Range', report_date_range_label(request), 'Category', report_category_label(request)],
         [
             'Total Events',
             total_events,
-            'Minor Stoppage (< 5 min)',
+            f'Minor Stoppage (< {limit_text})',
             int(stats.get('today', {}).get('minor_stoppage_count') or 0),
-            'Breakdown (> 5 min)',
+            f'Breakdown (> {limit_text})',
             int(stats.get('today', {}).get('breakdown_count') or 0),
             'Storage Used',
             format_report_size(stats.get('today', {}).get('storage_used')),
@@ -3157,6 +3162,12 @@ def build_xlsx_sheet(
     row_styles = row_styles or {}
     max_row = max(len(rows), 1)
     max_col = max((len(row) for row in rows), default=1)
+    header_cells = [str(value) for value in rows[header_row - 1]] if len(rows) >= header_row else []
+    wide = {'Voice Note': 55, 'Action / Remark': 30, 'Sub-Reason (L3)': 24, 'Category (L2)': 22}
+    extra_cols = ''.join(
+        f'<col min="{index}" max="{index}" width="{wide.get(header_cells[index - 1] if index <= len(header_cells) else "", 18)}" customWidth="1"/>'
+        for index in range(11, max_col + 1)
+    )
     last_cell = f'{xlsx_column_name(max_col)}{max_row}'
     xml_rows = []
     for row_index, row in enumerate(rows, start=1):
@@ -3191,6 +3202,7 @@ def build_xlsx_sheet(
         '<col min="8" max="8" width="14" customWidth="1"/>'
         '<col min="9" max="9" width="22" customWidth="1"/>'
         '<col min="10" max="10" width="18" customWidth="1"/>'
+        f'{extra_cols}'
         '</cols>'
         f'<sheetData>{"".join(xml_rows)}</sheetData>'
         f'{auto_filter}'
