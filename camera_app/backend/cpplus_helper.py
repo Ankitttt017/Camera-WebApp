@@ -1,4 +1,5 @@
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import contextvars
 import copy
 import csv
@@ -397,6 +398,8 @@ class DownloadRequest(CameraRequest):
 class RecordingRequest(CameraRequest):
     storage_root: str = DEFAULT_STORAGE_ROOT
     max_record_seconds: int = MAX_GATE_RECORD_SECONDS
+    # seconds of video kept from the start of a stop; 0 = same as max_record_seconds (old behaviour)
+    video_max_seconds: int = 0
     event_type: str = 'minor_stoppage'
     capture_video: bool = True
     capture_breakdown_video: bool = True
@@ -432,6 +435,8 @@ class HelperSettings(BaseModel):
     plc_device: str = 'M'
     plc_address: str = '810'
     max_record_seconds: int = MAX_GATE_RECORD_SECONDS
+    # seconds of video kept from the start of a stop; 0 = same as max_record_seconds
+    video_max_seconds: int = 0
 
 
 class RecordingIndexRequest(BaseModel):
@@ -519,6 +524,7 @@ _PLC_STATE_TEMPLATE = {
     'gate_open_when': None,
     'gate_close_when': None,
     'max_record_seconds': MAX_GATE_RECORD_SECONDS,
+    'video_max_seconds': MAX_GATE_RECORD_SECONDS,
     'gate_open': False,
     'gate_close': False,
     'machine_state': None,
@@ -1428,6 +1434,7 @@ def normalized_helper_settings(settings: HelperSettings) -> HelperSettings:
     data['channel'] = max(int(data.get('channel') or 1), 1)
     data['plc_port'] = max(int(data.get('plc_port') or 1026), 1)
     data['max_record_seconds'] = max(int(data.get('max_record_seconds') or MAX_GATE_RECORD_SECONDS), 1)
+    data['video_max_seconds'] = max(int(data.get('video_max_seconds') or data['max_record_seconds']), 1)
     return HelperSettings(**data)
 
 
@@ -1476,6 +1483,7 @@ def settings_to_plc_request(settings: HelperSettings) -> PlcMonitorRequest:
         gate_close_when=gate_close_val,
         poll_seconds=1.0,
         max_record_seconds=settings.max_record_seconds,
+        video_max_seconds=settings.video_max_seconds,
     )
 
 
@@ -4418,6 +4426,12 @@ def stop_recording():
     return dict(stop_recording_internal())
 
 
+def video_limit_seconds(request: RecordingRequest) -> int:
+    """Seconds of video kept from the start of a stop (0 or missing = the minor stoppage limit)."""
+    limit = int(request.video_max_seconds or 0) or int(request.max_record_seconds or MAX_GATE_RECORD_SECONDS)
+    return max(limit, 1)
+
+
 def plc_monitor_worker(request: PlcMonitorRequest):
     worker_started_at = datetime.now()
     if not plc_monitor_state.get('enabled', False):
@@ -4449,6 +4463,7 @@ def plc_monitor_worker(request: PlcMonitorRequest):
             'gate_open_when': bool(request.gate_open_when),
             'gate_close_when': bool(request.gate_close_when),
             'max_record_seconds': max(int(request.max_record_seconds or MAX_GATE_RECORD_SECONDS), 1),
+            'video_max_seconds': video_limit_seconds(request),
             'gate_open': False,
             'gate_close': False,
             'machine_state': 'running',
@@ -4507,6 +4522,7 @@ def plc_monitor_worker(request: PlcMonitorRequest):
                 gate_close = any(value == bool(request.gate_close_when) for value in close_values.values())
             now = datetime.now()
             max_record_seconds = max(int(request.max_record_seconds or MAX_GATE_RECORD_SECONDS), 1)
+            video_limit = video_limit_seconds(request)
             if gate_open and (previous_open is False or previous_open is None) and gate_event_started_at is None:
                 if recording_state.get('running') and recording_state.get('event_type') in {'self_capture', 'manual'}:
                     # a manual recording was running: save it as a manual clip, then record the stoppage separately
@@ -4533,7 +4549,7 @@ def plc_monitor_worker(request: PlcMonitorRequest):
             machine_state = plc_monitor_state.get('machine_state') or 'running'
             machine_state_started_text = machine_state_started_at.isoformat(timespec='seconds')
             if gate_open:
-                current_event_type = 'breakdown' if recording_state.get('event_type') == 'breakdown' or breakdown_marked or gate_cycle_maxed_out else 'minor_stoppage'
+                current_event_type = 'breakdown' if recording_state.get('event_type') == 'breakdown' or breakdown_marked else 'minor_stoppage'
                 current_event_started_at = (
                     gate_event_started_at.isoformat(timespec='seconds')
                     if gate_event_started_at
@@ -4672,20 +4688,21 @@ def plc_monitor_worker(request: PlcMonitorRequest):
                         f'{label} timing saved {reason} on {request.plc_device.upper()} signal '
                         f'{signal_state_label(request.gate_close_when)} at {closed_at.isoformat(timespec="seconds")}'
                     )
-                elif breakdown_marked:
+                elif breakdown_marked or recording_state.get('auto_stopped'):
                     update_recording_event_metadata(
                         request.storage_root,
                         recording_state.get('path'),
-                        'breakdown',
+                        close_event_type,
                         gate_event_started_at,
                         closed_at,
                     )
-                    recording_state['event_type'] = 'breakdown'
+                    recording_state['event_type'] = close_event_type
                     recording_state['event_started_at'] = gate_event_started_at.isoformat(timespec='seconds') if gate_event_started_at else None
                     recording_state['event_ended_at'] = closed_at.isoformat(timespec='seconds')
                     recording_state['event_duration_seconds'] = event_duration_seconds
+                    label = 'Breakdown' if close_event_type == 'breakdown' else 'Minor stoppage'
                     plc_monitor_state['last_action'] = (
-                        f'Breakdown closed on {request.plc_device.upper()} signal '
+                        f'{label} closed on {request.plc_device.upper()} signal '
                         f'{signal_state_label(request.gate_close_when)} at {closed_at.isoformat(timespec="seconds")}'
                     )
                 gate_event_started_at = None
@@ -4702,34 +4719,25 @@ def plc_monitor_worker(request: PlcMonitorRequest):
                 plc_monitor_state['current_event_duration_seconds'] = None
                 plc_monitor_state['last_gate_closed_at'] = closed_at.isoformat(timespec='seconds')
 
-            if gate_open and recording_state.get('running') and recording_age is not None and recording_age >= max_record_seconds:
-                recording_state['event_type'] = 'breakdown'
+            if (
+                gate_open
+                and not request.capture_breakdown_video
+                and recording_state.get('running')
+                and recording_age is not None
+                and recording_age >= video_limit
+            ):
+                # keep only the start of the stop on video; the stop itself is timed until the machine runs again
                 if gate_event_started_at:
                     recording_state['event_started_at'] = gate_event_started_at.isoformat(timespec='seconds')
                 recording_state['event_ended_at'] = None
                 recording_state['event_duration_seconds'] = None
                 gate_cycle_maxed_out = True
-                breakdown_marked = True
-                if not request.capture_breakdown_video:
-                    recording_state['auto_stopped'] = True
-                    stop_recording_internal()
-                plc_monitor_state['machine_state'] = 'breakdown'
-                plc_monitor_state['machine_state_started_at'] = (
-                    gate_event_started_at.isoformat(timespec='seconds')
-                    if gate_event_started_at
-                    else recording_state.get('event_started_at')
+                recording_state['auto_stopped'] = True
+                stop_recording_internal()
+                plc_monitor_state['last_action'] = (
+                    f'Video stopped at the {video_limit}s video length at {datetime.now().isoformat(timespec="seconds")}; '
+                    'the stop is timed until the machine runs again.'
                 )
-                plc_monitor_state['current_event_type'] = 'breakdown'
-                plc_monitor_state['current_event_started_at'] = (
-                    gate_event_started_at.isoformat(timespec='seconds')
-                    if gate_event_started_at
-                    else recording_state.get('event_started_at')
-                )
-                if 'Breakdown started after minor stoppage limit' not in str(plc_monitor_state.get('last_action') or ''):
-                    plc_monitor_state['last_action'] = (
-                        f'Breakdown started after minor stoppage limit {max_record_seconds}s; '
-                        f'video {"continues until gate close" if request.capture_breakdown_video else "stopped at minor stoppage limit"}.'
-                    )
 
             if (
                 gate_open
@@ -4919,6 +4927,7 @@ def camera_plc_request(camera_id: int, camera: dict | None = None) -> PlcMonitor
         gate_close_when=is_x_device,
         poll_seconds=1.0,
         max_record_seconds=settings.max_record_seconds,
+        video_max_seconds=settings.video_max_seconds,
     )
 
 
@@ -5160,6 +5169,7 @@ def _start_plc_monitor_locked(request: PlcMonitorRequest, persist: bool = True):
             plc_device=request.plc_device,
             plc_address=str((request.gate_open_addresses or request.gate_close_addresses or ['4A'])[0]),
             max_record_seconds=request.max_record_seconds,
+            video_max_seconds=request.video_max_seconds,
         )
     )
     plc_monitor_state['enabled'] = True
@@ -5180,6 +5190,7 @@ def _start_plc_monitor_locked(request: PlcMonitorRequest, persist: bool = True):
             and bool(plc_monitor_state.get('gate_open_when')) == bool(request.gate_open_when)
             and bool(plc_monitor_state.get('gate_close_when')) == bool(request.gate_close_when)
             and int(plc_monitor_state.get('max_record_seconds') or MAX_GATE_RECORD_SECONDS) == max(int(request.max_record_seconds or MAX_GATE_RECORD_SECONDS), 1)
+            and int(plc_monitor_state.get('video_max_seconds') or 0) == video_limit_seconds(request)
         )
         if same_request:
             return plc_monitor_state
@@ -5218,12 +5229,18 @@ def plc_test(request: PlcMonitorRequest):
         'errors': [],
         'message': '',
     }
-    for port in plc_candidate_ports(request.plc_port):
-        tested_ports.append(port)
-        if tcp_reachable(request.plc_host, port, timeout=3.0):
-            reachable = True
-            selected_port = port
-            break
+    ports = plc_candidate_ports(request.plc_port)
+    pool = ThreadPoolExecutor(max_workers=max(len(ports), 1))
+    try:
+        futures = [pool.submit(tcp_reachable, request.plc_host, port, 1.5) for port in ports]
+        for port, future in zip(ports, futures):
+            tested_ports.append(port)
+            if future.result():
+                reachable = True
+                selected_port = port
+                break
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
     result['reachable'] = reachable
     result['tested_ports'] = tested_ports
     if not reachable or selected_port is None:

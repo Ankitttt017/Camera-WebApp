@@ -80,24 +80,31 @@ function RulesTab({ settings, onSave }: { settings: CameraSettings; onSave: (pat
   const [captureVideo, setCaptureVideo] = useState(settings.capture_video);
   const [fullBreakdown, setFullBreakdown] = useState(settings.capture_breakdown_video);
   const [limit, setLimit] = useState(String(settings.max_record_seconds || 120));
+  const [videoLen, setVideoLen] = useState(String(settings.video_max_seconds || settings.max_record_seconds || 120));
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setCaptureVideo(settings.capture_video);
     setFullBreakdown(settings.capture_breakdown_video);
     setLimit(String(settings.max_record_seconds || 120));
-  }, [settings.capture_video, settings.capture_breakdown_video, settings.max_record_seconds]);
+    setVideoLen(String(settings.video_max_seconds || settings.max_record_seconds || 120));
+  }, [settings.capture_video, settings.capture_breakdown_video, settings.max_record_seconds, settings.video_max_seconds]);
 
   const limitNumber = Math.round(Number(limit));
   const limitValid = Number.isFinite(limitNumber) && limitNumber >= 10 && limitNumber <= 3600;
+  const videoNumber = Math.round(Number(videoLen));
+  const videoValid = Number.isFinite(videoNumber) && videoNumber >= 10 && videoNumber <= 3600;
+  const savedVideo = Number(settings.video_max_seconds || settings.max_record_seconds);
   const dirty = captureVideo !== settings.capture_video
     || fullBreakdown !== settings.capture_breakdown_video
-    || limitNumber !== Number(settings.max_record_seconds);
+    || limitNumber !== Number(settings.max_record_seconds)
+    || videoNumber !== savedVideo;
+  const videoLenUsed = captureVideo && !fullBreakdown;
 
   async function save() {
-    if (!limitValid) return;
+    if (!limitValid || !videoValid) return;
     setSaving(true);
-    await onSave({ capture_video: captureVideo, capture_breakdown_video: fullBreakdown, max_record_seconds: limitNumber });
+    await onSave({ capture_video: captureVideo, capture_breakdown_video: fullBreakdown, max_record_seconds: limitNumber, video_max_seconds: videoNumber });
     setSaving(false);
   }
 
@@ -116,15 +123,27 @@ function RulesTab({ settings, onSave }: { settings: CameraSettings; onSave: (pat
       <div className={captureVideo ? 'st-card st-row' : 'st-card st-row is-disabled'}>
         <div>
           <h3>Record the whole breakdown</h3>
-          <p>On: the video runs until the machine starts again (up to 60 minutes). Off: the video stops at the limit below; the breakdown time is still counted.</p>
+          <p>On: the video runs until the machine starts again (up to 60 minutes). Off: only the first part of each stop is kept on video (Video length below); the full stop time is still counted.</p>
         </div>
         <Toggle checked={fullBreakdown} onChange={setFullBreakdown} label="Record the whole breakdown" />
       </div>
 
+      <div className={videoLenUsed ? 'st-card st-row' : 'st-card st-row is-disabled'}>
+        <div>
+          <h3>Video length</h3>
+          <p>How much of each stop is kept on video, from the moment the machine stops. The stop is still timed until the machine runs again.{fullBreakdown && captureVideo ? ' Not used while "Record the whole breakdown" is On.' : ''}</p>
+        </div>
+        <label className="st-number">
+          <input type="number" min={10} max={3600} step={10} value={videoLen} onChange={(e) => setVideoLen(e.target.value)} disabled={!videoLenUsed} aria-label="Video length in seconds" />
+          <span>seconds{videoValid ? ` (${videoNumber % 60 === 0 ? `${videoNumber / 60} min` : `${videoNumber} s`})` : ''}</span>
+        </label>
+      </div>
+      {!videoValid && <p className="st-error">Enter a video length between 10 and 3600 seconds.</p>}
+
       <div className="st-card st-row">
         <div>
           <h3>Minor stoppage limit</h3>
-          <p>A stop shorter than this is a <em>Minor stoppage</em>; a longer one is a <em>Breakdown</em>.</p>
+          <p>A stop shorter than this is a <em>Minor stoppage</em>; a longer one is a <em>Breakdown</em>. This only decides the category, not the video length.</p>
         </div>
         <label className="st-number">
           <input type="number" min={10} max={3600} step={10} value={limit} onChange={(e) => setLimit(e.target.value)} aria-label="Minor stoppage limit in seconds" />
@@ -134,7 +153,7 @@ function RulesTab({ settings, onSave }: { settings: CameraSettings; onSave: (pat
       {!limitValid && <p className="st-error">Enter a limit between 10 and 3600 seconds.</p>}
 
       <div className="st-actions">
-        <button type="button" className="er-btn er-btn-primary" disabled={!dirty || !limitValid || saving} onClick={save}>
+        <button type="button" className="er-btn er-btn-primary" disabled={!dirty || !limitValid || !videoValid || saving} onClick={save}>
           {saving ? 'Saving…' : 'Save rules'}
         </button>
         {!dirty && <span className="st-muted">No changes</span>}
