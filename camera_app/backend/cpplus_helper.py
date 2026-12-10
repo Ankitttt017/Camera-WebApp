@@ -2021,7 +2021,7 @@ def write_transcription_metadata(
             'transcript': transcript_text,
             'transcript_status': status,
             'transcript_error': str(error or '').strip() or None,
-            'transcribed_at': now_text if status in {'completed', 'failed', 'skipped', 'unclear'} else None,
+            'transcribed_at': now_text if status in {'completed', 'failed', 'skipped'} else None,
         }
     )
 
@@ -2216,18 +2216,9 @@ def clean_factory_hindi_text(text: str) -> str:
     return cleaned.strip()
 
 
-def transcribe_with_faster_whisper(
-    audio_path: Path,
-    segments_out: list | None = None,
-    heard_out: dict | None = None,
-) -> str | None:
+def transcribe_with_faster_whisper(audio_path: Path, segments_out: list | None = None) -> str | None:
     """Transcript text; when segments_out is given it is filled with timed captions
-    ({'start', 'end', 'text'} in seconds from the start of the video).
-    heard_out['speech_heard'] is set True when Whisper judged some audio to be a person
-    speaking, even if none of it was clear enough to keep (low confidence, wrong script,
-    too short): that tells an unclear voice apart from a recording with no voice at all."""
-    if heard_out is not None:
-        heard_out['speech_heard'] = False
+    ({'start', 'end', 'text'} in seconds from the start of the video)."""
     if not faster_whisper_available():
         return None
     model = get_shared_whisper_model()
@@ -2262,8 +2253,6 @@ def transcribe_with_faster_whisper(
         avg_logprob = float(getattr(segment, 'avg_logprob', 0.0) or 0.0)
         if no_speech_prob > TRANSCRIPTION_MAX_SEGMENT_NO_SPEECH_PROB:
             continue
-        if heard_out is not None:
-            heard_out['speech_heard'] = True
         if avg_logprob < TRANSCRIPTION_MIN_AVG_LOGPROB:
             continue
         if foreign_script(text):
@@ -2279,18 +2268,6 @@ def transcribe_with_faster_whisper(
     if transcript and meaningful_transcript_text(transcript):
         return transcript_for_display(transcript)
     return transcript_for_display(raw_transcript) if meaningful_transcript_text(raw_transcript) else None
-
-
-def voice_note_label(row: dict) -> str:
-    """Voice Note text for reports, matching the Event Report column: the operator's edit, else
-    the automatic transcript; 'Not transcribed' when a voice was heard but was not clear;
-    'No speech detected' otherwise."""
-    text = str(row.get('manual_transcript') or row.get('transcript') or '').strip()
-    if text:
-        return text
-    if row.get('transcript_status') == 'unclear':
-        return 'Not transcribed'
-    return 'No speech detected'
 
 
 def foreign_script(text: str) -> bool:
@@ -2329,22 +2306,11 @@ def transcribe_recording_worker(storage_root: str | Path, video_path_text: str) 
             write_transcription_metadata(storage_root, video_path, None, 'processing')
             audio_path = extract_transcription_audio(video_path)
             segments: list = []
-            heard: dict = {}
             transcript = transcribe_with_command(audio_path)
             provider_name = 'custom command' if transcript is not None else None
             if transcript is None:
                 provider_name = 'faster-whisper' if faster_whisper_available() else None
-                transcript = transcribe_with_faster_whisper(audio_path, segments, heard)
-            if not transcript and heard.get('speech_heard'):
-                # a voice was there but not clear enough to write down: "Not transcribed"
-                write_transcription_metadata(
-                    storage_root,
-                    video_path,
-                    None,
-                    'unclear',
-                    'Operator voice heard but not clear enough to transcribe.',
-                )
-                return
+                transcript = transcribe_with_faster_whisper(audio_path, segments)
             if not transcript:
                 message = (
                     'No operator speech detected in recording audio.'
@@ -2944,7 +2910,7 @@ def recording_export_rows(request: RecordingIndexRequest, records: list[dict] | 
             note_dict.get('Target Date', ''),
             note_dict.get('Action', ''),
             # same text as the Event Report: the operator's edit, else the automatic transcript
-            voice_note_label(row),
+            str(row.get('manual_transcript') or row.get('transcript') or '').strip(),
             report_status_label(row),
             report_action_label(row),
             'View Video' if report_video_url(row, request) else 'No video',
