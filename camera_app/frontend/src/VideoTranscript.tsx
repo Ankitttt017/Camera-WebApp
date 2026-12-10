@@ -162,6 +162,8 @@ export function TranscriptPanel({
     );
   } else if (data?.transcript_status === 'processing' || data?.transcript_status === 'pending') {
     body = <p className="vt-empty">Transcription in progress…</p>;
+  } else if (data?.transcript_status === 'unclear') {
+    body = <p className="vt-empty">Not transcribed: the operator's voice was heard but was not clear enough to write down. Listen to the video.</p>;
   } else {
     body = <p className="vt-empty">No operator speech detected in this recording.</p>;
   }
