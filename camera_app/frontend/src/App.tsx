@@ -4,10 +4,15 @@ import { HierarchyManager } from './HierarchyManager';
 import { SettingsHub, type SettingsTab } from './SettingsHub';
 import { MultiCamGrid } from './MultiCamGrid';
 import { CameraEditModal } from './CameraEditModal';
+import { AdminLogin } from './AdminLogin';
 import LiveStreamImage from './LiveStreamImage';
 import { CaptionTrack, TranscriptPanel } from './VideoTranscript';
 import {
   API_BASE,
+  ADMIN_LOGOUT_EVENT,
+  adminCheck,
+  adminLogout,
+  getAdminToken,
   CameraSettings,
   PlcStatus,
   ReasonOptions,
@@ -2948,8 +2953,6 @@ function SavedPage({
                                 <span>{voiceText}</span>
                                 {record.manual_transcript && <em>Edited</em>}
                               </>
-                            ) : record.transcript_status === 'unclear' ? (
-                              <span className="er-muted" title="Operator voice heard but not clear enough to transcribe — listen to the video">Not transcribed</span>
                             ) : (
                               <span className="er-muted">No speech detected</span>
                             )}
@@ -4363,6 +4366,10 @@ export function App() {
   const [clock, setClock] = useState(() => new Date());
   const [reasonOptions, setReasonOptions] = useState<ReasonOptions>({ minor_stoppage: [], breakdown: [] });
   const [editingCamera, setEditingCamera] = useState<FlatCamera | null>(null);
+  // Settings & Admin needs the admin login; Live View and Event Report do not
+  const [adminOk, setAdminOk] = useState(() => Boolean(getAdminToken()));
+  // camera waiting for the admin login before its edit window opens (Edit from Live View)
+  const [loginForCamera, setLoginForCamera] = useState<FlatCamera | null>(null);
   const [flatCameras, setFlatCameras] = useState<FlatCamera[]>([]);
   const [hierarchyTree, setHierarchyTree] = useState<HierarchyPlant[]>([]);
   const [selectedPlantId, setSelectedPlantId] = useState<number | 'all'>('all');
@@ -4705,6 +4712,25 @@ export function App() {
     }
   }
 
+  useEffect(() => {
+    let alive = true;
+    adminCheck().then((ok) => { if (alive) setAdminOk(ok); });
+    const onLogout = () => setAdminOk(false);
+    window.addEventListener(ADMIN_LOGOUT_EVENT, onLogout);
+    return () => {
+      alive = false;
+      window.removeEventListener(ADMIN_LOGOUT_EVENT, onLogout);
+    };
+  }, []);
+
+  async function logoutAdmin() {
+    await adminLogout();
+    setAdminOk(false);
+    setEditingCamera(null);
+    setPage('live');
+    toast('Logged out of Settings & Admin.', 'good');
+  }
+
   /** Settings: save only the given plant-wide fields on top of what the server has now. */
   async function saveRules(patch: Partial<CameraSettings>): Promise<boolean> {
     try {
@@ -4766,7 +4792,13 @@ export function App() {
             {settingsMessage}
           </div>
         )}
-        {page === 'hierarchy' ? (
+        {page === 'hierarchy' && !adminOk ? (
+          <AdminLogin
+            onSuccess={() => setAdminOk(true)}
+            onCancel={() => setPage('live')}
+            cancelLabel="← Back to Live"
+          />
+        ) : page === 'hierarchy' ? (
           <SettingsHub
             settings={settings}
             stats={stats}
@@ -4774,6 +4806,7 @@ export function App() {
             settingsMessage={settingsMessage}
             settingsMessageTone={settingsMessageTone}
             onBack={() => setPage('live')}
+            onLogout={logoutAdmin}
             tab={settingsTab}
             onTabChange={setSettingsTab}
           />
@@ -4790,7 +4823,7 @@ export function App() {
             onSelectCamera={(cam) => handleSelectCamera(cam, true)}
             viewMode={viewMode}
             onChangeViewMode={setViewMode}
-            onEditCamera={(cam) => setEditingCamera(cam)}
+            onEditCamera={(cam) => (adminOk ? setEditingCamera(cam) : setLoginForCamera(cam))}
             onResetFilters={() => {
               setSelectedPlantId('all');
               setSelectedDeptId('all');
@@ -4822,7 +4855,18 @@ export function App() {
             onEditReason={() => undefined}
           />
         )}
-        {editingCamera && (
+        {loginForCamera && (
+          <AdminLogin
+            variant="modal"
+            onSuccess={() => {
+              setAdminOk(true);
+              setEditingCamera(loginForCamera);
+              setLoginForCamera(null);
+            }}
+            onCancel={() => setLoginForCamera(null)}
+          />
+        )}
+        {editingCamera && adminOk && (
           <CameraEditModal
             camera={editingCamera}
             onClose={() => setEditingCamera(null)}
