@@ -123,6 +123,18 @@ async def _lifespan(app):
     await asyncio.to_thread(_stop_all)
 
 app = FastAPI(title='CP Plus Camera Helper', lifespan=_lifespan)
+try:
+    from .admin_auth import AdminAuthMiddleware, router as admin_router
+except (ImportError, ValueError):
+    import sys
+    from pathlib import Path
+    _backend_dir = str(Path(__file__).resolve().parent)
+    if _backend_dir not in sys.path:
+        sys.path.insert(0, _backend_dir)
+    from admin_auth import AdminAuthMiddleware, router as admin_router
+# added before CORS so CORS wraps it: a 401 still carries CORS headers the page can read
+app.add_middleware(AdminAuthMiddleware)
+app.include_router(admin_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=['*'],

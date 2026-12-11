@@ -13,6 +13,8 @@ interface SettingsHubProps {
   settingsMessage: string;
   settingsMessageTone: 'good' | 'bad' | 'neutral';
   onBack?: () => void;
+  /** Ends the admin login. */
+  onLogout?: () => void;
   /** Open tab, when the sidebar controls it. */
   tab?: Tab;
   onTabChange?: (tab: Tab) => void;
@@ -24,7 +26,7 @@ export const SETTINGS_TABS: { id: Tab; title: string; hint: string }[] = [
   { id: 'storage', title: 'Storage', hint: 'Where videos are kept' },
 ];
 
-export function SettingsHub({ settings, stats, onSaveRules, settingsMessage, settingsMessageTone, onBack, tab: tabProp, onTabChange }: SettingsHubProps) {
+export function SettingsHub({ settings, stats, onSaveRules, settingsMessage, settingsMessageTone, onBack, onLogout, tab: tabProp, onTabChange }: SettingsHubProps) {
   const [tabState, setTabState] = useState<Tab>('cameras');
   const tab = tabProp ?? tabState;
   const setTab = (t: Tab) => { setTabState(t); onTabChange?.(t); };
@@ -40,6 +42,9 @@ export function SettingsHub({ settings, stats, onSaveRules, settingsMessage, set
             <h1>Settings</h1>
             <p>Each camera works on its own. Changes here are saved for everyone using this system.</p>
           </div>
+          {onLogout && (
+            <button type="button" className="er-btn er-btn-secondary st-logout" onClick={onLogout} title="Log out of Settings & Admin">Log out</button>
+          )}
         </div>
         <nav className="st-tabs" aria-label="Settings sections">
           {SETTINGS_TABS.map((t) => (

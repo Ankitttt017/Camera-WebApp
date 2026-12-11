@@ -170,6 +170,87 @@ export type RecordingStats = {
   machines: string[];
 };
 
+/* ── Admin login (Settings & Admin) ─────────────────────────── */
+
+const ADMIN_TOKEN_KEY = 'rico_admin_token';
+/** Fired when the server says the admin login is missing or expired. */
+export const ADMIN_LOGOUT_EVENT = 'rico-admin-logout';
+
+export function getAdminToken(): string | null {
+  try {
+    return window.sessionStorage.getItem(ADMIN_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setAdminToken(token: string | null) {
+  try {
+    if (token) window.sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+    else window.sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+  } catch {
+    /* private mode: login lasts only while the page is open */
+  }
+}
+
+/** fetch to the helper, with the admin token when logged in. */
+export async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const token = getAdminToken();
+  const headers = new Headers(init.headers);
+  if (token) headers.set('X-Admin-Token', token);
+  const response = await fetch(url, { ...init, headers });
+  if (response.status === 401 && token) {
+    // only an admin-protected call answers 401: the login has expired or the server restarted
+    const copy = response.clone();
+    try {
+      const payload = await copy.json();
+      if (payload?.code === 'admin_login_required') {
+        setAdminToken(null);
+        window.dispatchEvent(new Event(ADMIN_LOGOUT_EVENT));
+      }
+    } catch {
+      /* not JSON: leave the token alone */
+    }
+  }
+  return response;
+}
+
+export async function adminLogin(username: string, password: string): Promise<void> {
+  const response = await fetch(`${API_BASE}/admin/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await parseResponse<{ token: string }>(response);
+  setAdminToken(data.token);
+}
+
+/** true when the saved login is still accepted by the server. */
+export async function adminCheck(): Promise<boolean> {
+  const token = getAdminToken();
+  if (!token) return false;
+  try {
+    const response = await fetch(`${API_BASE}/admin/check`, { headers: { 'X-Admin-Token': token } });
+    const data = await parseResponse<{ ok: boolean }>(response);
+    if (!data.ok) setAdminToken(null);
+    return data.ok;
+  } catch {
+    // server unreachable: keep the token, the next save will tell
+    return true;
+  }
+}
+
+export async function adminLogout(): Promise<void> {
+  const token = getAdminToken();
+  setAdminToken(null);
+  if (!token) return;
+  try {
+    await fetch(`${API_BASE}/admin/logout`, { method: 'POST', headers: { 'X-Admin-Token': token } });
+  } catch {
+    /* already logged out on this page */
+  }
+}
+
 async function parseResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
     let message = response.statusText;
@@ -229,12 +310,12 @@ export function buildSettingsPayload(settings: CameraSettings) {
 }
 
 export async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`);
+  const response = await apiFetch(`${API_BASE}${path}`);
   return parseResponse<T>(response);
 }
 
 export async function postJson<T>(path: string, payload: unknown): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await apiFetch(`${API_BASE}${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -457,7 +538,7 @@ export async function createPlant(data: { code: string; name: string; location?:
 }
 
 export async function updatePlant(id: number, data: Partial<{ code: string; name: string; location?: string; is_active?: boolean }>) {
-  const res = await fetch(`${API_BASE}/api/hierarchy/plants/${id}`, {
+  const res = await apiFetch(`${API_BASE}/api/hierarchy/plants/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -466,7 +547,7 @@ export async function updatePlant(id: number, data: Partial<{ code: string; name
 }
 
 export async function deletePlant(id: number) {
-  const res = await fetch(`${API_BASE}/api/hierarchy/plants/${id}`, {
+  const res = await apiFetch(`${API_BASE}/api/hierarchy/plants/${id}`, {
     method: 'DELETE',
   });
   return parseResponse<{ message: string }>(res);
@@ -477,7 +558,7 @@ export async function createDepartment(data: { plant_id: number; code: string; n
 }
 
 export async function updateDepartment(id: number, data: Partial<{ plant_id?: number; code?: string; name?: string; is_active?: boolean }>) {
-  const res = await fetch(`${API_BASE}/api/hierarchy/departments/${id}`, {
+  const res = await apiFetch(`${API_BASE}/api/hierarchy/departments/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -486,7 +567,7 @@ export async function updateDepartment(id: number, data: Partial<{ plant_id?: nu
 }
 
 export async function deleteDepartment(id: number) {
-  const res = await fetch(`${API_BASE}/api/hierarchy/departments/${id}`, {
+  const res = await apiFetch(`${API_BASE}/api/hierarchy/departments/${id}`, {
     method: 'DELETE',
   });
   return parseResponse<{ message: string }>(res);
@@ -497,7 +578,7 @@ export async function createLine(data: { department_id: number; code: string; na
 }
 
 export async function updateLine(id: number, data: Partial<{ department_id?: number; code?: string; name?: string; is_active?: boolean }>) {
-  const res = await fetch(`${API_BASE}/api/hierarchy/lines/${id}`, {
+  const res = await apiFetch(`${API_BASE}/api/hierarchy/lines/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -506,7 +587,7 @@ export async function updateLine(id: number, data: Partial<{ department_id?: num
 }
 
 export async function deleteLine(id: number) {
-  const res = await fetch(`${API_BASE}/api/hierarchy/lines/${id}`, {
+  const res = await apiFetch(`${API_BASE}/api/hierarchy/lines/${id}`, {
     method: 'DELETE',
   });
   return parseResponse<{ message: string }>(res);
@@ -537,7 +618,7 @@ export async function updateMachine(id: number, data: Partial<{
   plc_address?: string;
   is_active?: boolean;
 }>) {
-  const res = await fetch(`${API_BASE}/api/hierarchy/machines/${id}`, {
+  const res = await apiFetch(`${API_BASE}/api/hierarchy/machines/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -546,7 +627,7 @@ export async function updateMachine(id: number, data: Partial<{
 }
 
 export async function deleteMachine(id: number) {
-  const res = await fetch(`${API_BASE}/api/hierarchy/machines/${id}`, {
+  const res = await apiFetch(`${API_BASE}/api/hierarchy/machines/${id}`, {
     method: 'DELETE',
   });
   return parseResponse<{ message: string }>(res);
@@ -581,7 +662,7 @@ export async function updateCamera(id: number, data: Partial<{
   sub_rtsp_path?: string;
   is_active?: boolean;
 }>) {
-  const res = await fetch(`${API_BASE}/api/hierarchy/cameras/${id}`, {
+  const res = await apiFetch(`${API_BASE}/api/hierarchy/cameras/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -590,7 +671,7 @@ export async function updateCamera(id: number, data: Partial<{
 }
 
 export async function deleteCamera(id: number) {
-  const res = await fetch(`${API_BASE}/api/hierarchy/cameras/${id}`, {
+  const res = await apiFetch(`${API_BASE}/api/hierarchy/cameras/${id}`, {
     method: 'DELETE',
   });
   return parseResponse<{ message: string }>(res);

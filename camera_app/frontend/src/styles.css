@@ -6124,3 +6124,21 @@ nav button.active .nav-count {
 .er-filters > .er-field:has(.date-input-ddmmyyyy) { flex: 0 0 auto; min-width: 0; }
 .er-filters > .er-field .date-input-ddmmyyyy input { width: 132px; }
 .er-filter-actions { flex: 0 0 auto; }
+
+/* ── Admin login (Settings & Admin) ── */
+.st-logout { margin-left: 12px; align-self: center; }
+.al-page { display: flex; justify-content: center; align-items: flex-start; padding: 64px 16px; }
+.al-overlay { position: fixed; inset: 0; z-index: 1000; background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.al-card { width: 100%; max-width: 380px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 28px 28px 24px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12); display: flex; flex-direction: column; gap: 14px; }
+.al-icon { width: 48px; height: 48px; border-radius: 12px; background: #ede9fe; color: #6d28d9; display: flex; align-items: center; justify-content: center; }
+.al-card h2 { margin: 0; font-size: 1.25rem; font-weight: 800; color: #0f172a; }
+.al-card > p { margin: -6px 0 4px; font-size: 0.88rem; color: #64748b; line-height: 1.45; }
+.al-field { display: flex; flex-direction: column; gap: 6px; }
+.al-field > span { font-size: 0.84rem; font-weight: 700; color: #475569; }
+.al-field input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 0.95rem; color: #0f172a; background: #ffffff; }
+.al-field input:focus { outline: none; border-color: #6d28d9; box-shadow: 0 0 0 3px rgba(109, 40, 217, 0.15); }
+.al-pass { position: relative; }
+.al-pass input { padding-right: 64px; }
+.al-show { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: #6d28d9; font-weight: 700; font-size: 0.82rem; cursor: pointer; padding: 6px 8px; }
+.al-error { margin: 0; font-size: 0.86rem; color: #b91c1c; }
+.al-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
