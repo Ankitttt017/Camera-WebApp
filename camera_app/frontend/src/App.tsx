@@ -2953,6 +2953,8 @@ function SavedPage({
                                 <span>{voiceText}</span>
                                 {record.manual_transcript && <em>Edited</em>}
                               </>
+                            ) : record.transcript_status === 'unclear' ? (
+                              <span className="er-muted" title="Operator voice heard but not clear enough to transcribe — listen to the video">Not transcribed</span>
                             ) : (
                               <span className="er-muted">No speech detected</span>
                             )}
