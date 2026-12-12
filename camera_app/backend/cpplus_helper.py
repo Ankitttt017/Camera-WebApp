@@ -213,7 +213,11 @@ LEGACY_STORAGE_ROOT = r'D:\CPPLUS_RECORDINGS'
 APP_BASE_DIR = Path(__file__).resolve().parents[1]
 load_dotenv(APP_BASE_DIR / '.env')
 FALLBACK_STORAGE_ROOT = APP_BASE_DIR / 'recordings'
-HELPER_SETTINGS_PATH = Path(os.getenv('HELPER_SETTINGS_PATH', APP_BASE_DIR / 'helper_settings.json'))
+# Settings saved in the app live in helper_settings.local.json (gitignored), so a deploy's
+# `git reset --hard` never resets them. The tracked helper_settings.json only gives the defaults
+# used until the first save.
+HELPER_SETTINGS_DEFAULTS_PATH = APP_BASE_DIR / 'helper_settings.json'
+HELPER_SETTINGS_PATH = Path(os.getenv('HELPER_SETTINGS_PATH', APP_BASE_DIR / 'helper_settings.local.json'))
 MAX_GATE_RECORD_SECONDS = 300
 # A breakdown's video stops after this long (0 = until the machine runs again); the breakdown's
 # timing still runs until the PLC gate closes. An overnight stop once produced a 14 h, 27 GB file.
@@ -1452,8 +1456,9 @@ def normalized_helper_settings(settings: HelperSettings) -> HelperSettings:
 
 def load_helper_settings() -> HelperSettings:
     try:
-        if HELPER_SETTINGS_PATH.exists():
-            return normalized_helper_settings(HelperSettings(**json.loads(HELPER_SETTINGS_PATH.read_text(encoding='utf-8'))))
+        for path in (HELPER_SETTINGS_PATH, HELPER_SETTINGS_DEFAULTS_PATH):
+            if path.exists():
+                return normalized_helper_settings(HelperSettings(**json.loads(path.read_text(encoding='utf-8'))))
     except Exception as exc:
         plc_monitor_state['last_error'] = f'Settings load failed: {exc}'
     return normalized_helper_settings(HelperSettings())

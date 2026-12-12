@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { HierarchyManager } from './HierarchyManager';
 import { SettingsHub, type SettingsTab } from './SettingsHub';
+import { AnalyticsPage } from './Analytics';
 import { MultiCamGrid } from './MultiCamGrid';
 import { CameraEditModal } from './CameraEditModal';
 import { AdminLogin } from './AdminLogin';
@@ -151,7 +152,7 @@ const APP_TITLE = 'Automatic Video Capturing Ube 850 T-2';
 const APP_MARK = 'RCC';
 const RICO_LOGO_SRC = '/rico-logo.png';
 
-type Page = 'live' | 'saved' | 'hierarchy';
+type Page = 'live' | 'saved' | 'analytics' | 'hierarchy';
 
 function normalizePublicHelperUrl(value?: string | null) {
   const text = String(value || '').trim();
@@ -951,6 +952,11 @@ function Sidebar({
             {reportCount}
           </span>
         </button>
+        <span className="nav-label sb-group">Insights</span>
+        <button className={page === 'analytics' ? 'active' : ''} onClick={() => setPage('analytics')}>
+          <span className="nav-icon"><Icon name="chart" /></span>
+          <span className="nav-text">Analytics</span>
+        </button>
         <span className="nav-label sb-group">Administration</span>
         <button className={page === 'hierarchy' ? 'active' : ''} onClick={() => onOpenSettingsTab(settingsTab)}>
           <span className="nav-icon"><Icon name="settings" /></span>
@@ -1139,7 +1145,7 @@ function TopBar({
 
   const machineTitle = activeCam?.machine_name || 'UBE 850 T - 02';
 
-  if (page === 'hierarchy') {
+  if (page === 'hierarchy' || page === 'analytics') {
     return null;
   }
 
@@ -4812,6 +4818,8 @@ export function App() {
             tab={settingsTab}
             onTabChange={setSettingsTab}
           />
+        ) : page === 'analytics' ? (
+          <AnalyticsPage onBack={() => setPage('live')} />
         ) : page === 'live' ? (
           <LivePage
             settings={settings}

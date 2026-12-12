@@ -13,6 +13,10 @@ jobs:
       - name: Update code on server
         run: |
           cd /home/automation/apps/Camera-WebApp
+          # keep the settings saved in the app: copy them out of the tracked file once, before the reset
+          if [ ! -f camera_app/helper_settings.local.json ] && [ -f camera_app/helper_settings.json ]; then
+            cp camera_app/helper_settings.json camera_app/helper_settings.local.json
+          fi
           git fetch origin main
           git reset --hard origin/main
 

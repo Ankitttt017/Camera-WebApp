@@ -124,7 +124,8 @@ Camera-WebApp/
 │   └── RicoCameraMonitorStartup.cmd  # Wrapper for start-camera-monitor.ps1 (for Task Scheduler / Startup)
 ├── camera_app/
 │   ├── .env.example               # Template for camera_app/.env (copy and fill in)
-│   ├── helper_settings.json       # Runtime settings written by POST /settings (camera, PLC, storage)
+│   ├── helper_settings.json       # Default settings (tracked); used until the first save
+│   ├── helper_settings.local.json # Settings saved by POST /settings (gitignored, survives deploys)
 │   ├── requirements.txt
 │   ├── backend/
 │   │   ├── cpplus_helper.py       # ★ Production server: streaming, PLC, recording, index, transcription, reports
@@ -364,7 +365,7 @@ There are two sources of configuration:
    | Transcription | `TRANSCRIPTION_*` (enabled, model, language, device, compute type, VAD, thresholds, command) |
    | Misc | `HELPER_SETTINGS_PATH`, `HELPER_HOST` |
 
-2. **`camera_app/helper_settings.json`**, read and written by `GET/POST /settings`. It holds the plant-wide rules (`storage_root`, `capture_video`, `capture_breakdown_video`, `max_record_seconds`, `public_helper_url`) and the old single camera/PLC (`ip`, ports, `username`, `password`, `channel`, `rtsp_path`, `plc_enabled`, `plc_host`, `plc_port`, `plc_device`, `plc_address`), used only by calls without `camera_id`.
+2. **`camera_app/helper_settings.local.json`** (gitignored), read and written by `GET/POST /settings`; until the first save the tracked `camera_app/helper_settings.json` gives the defaults. Deploys never touch the local file (the deploy workflow copies the old file into it once). It holds the plant-wide rules (`storage_root`, `capture_video`, `capture_breakdown_video`, `max_record_seconds`, `public_helper_url`) and the old single camera/PLC (`ip`, ports, `username`, `password`, `channel`, `rtsp_path`, `plc_enabled`, `plc_host`, `plc_port`, `plc_device`, `plc_address`), used only by calls without `camera_id`.
 3. **`camera_app/camera_modes.json`**: each camera's Manual/Auto mode (`{"<camera id>": "live" | "event"}`). Not in git; it stays on each server across deploys.
 
 > `.env.example` lists only variables the backend reads. PLC, camera and storage settings for event recording come from `helper_settings.json` (set in the app).
