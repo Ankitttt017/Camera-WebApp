@@ -104,3 +104,6 @@ camera_app/clean_cache/
 
 # per-camera Manual/Auto mode, kept on each server (a deploy must not reset it)
 camera_app/camera_modes.json
+
+# Settings saved in the app (see HELPER_SETTINGS_PATH)
+camera_app/helper_settings.local.json
